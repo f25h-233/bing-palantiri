@@ -1,0 +1,7 @@
+# 实测版本：mcp 1.29.0 / playwright 1.62.0 / httpx 0.28.1
+#
+# 注意：不需要 `playwright install`。本项目的浏览器走 channel="msedge",
+# 直接调用系统已安装的 Edge（或 BING_MCP_CHANNEL=chrome 改用 Chrome）。
+mcp>=1.29.0
+playwright>=1.62.0
+httpx>=0.28.1

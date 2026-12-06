@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 测试使用的浏览器 profile（体积大且含会话状态）
+.test-profile*/
+
+
+# 构建产物
+dist/
+build/

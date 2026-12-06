@@ -1,0 +1,3 @@
+# 仓库与工作区统一使用 LF。
+# 本项目含 GPL-3.0 的逐字副本，不希望其字节随平台或 core.autocrlf 设置变化。
+* text=auto eol=lf
