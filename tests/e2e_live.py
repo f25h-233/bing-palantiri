@@ -85,10 +85,15 @@ async def main_async() -> int:
             final["reason"] != "engine_degraded",
             f"reason={final['reason']}",
         )
+        # 不断言满分：必应会做同义改写，查询词缺席是常态。
+        # 实测同一查询两次分别得到 1.000 与 0.667（一次 16 条里没有一条含「政策」，
+        # 结果是讲「推免」「保研」的）。断言只锁产品真正的契约——
+        # 覆盖度必须显著高于 COVERAGE_LOW（0.34），留出安全余量。
         check(
-            "覆盖度接近满分（阈值不是侥幸）",
-            isinstance(rel.get("coverage"), float) and rel["coverage"] >= 0.9,
-            f"coverage={rel.get('coverage')} missing={rel.get('missing')}",
+            "覆盖度显著高于阈值（不是擦线过关）",
+            isinstance(rel.get("coverage"), float) and rel["coverage"] >= 0.5,
+            f"coverage={rel.get('coverage')} missing={rel.get('missing')} "
+            f"—— 低于 0.34 才是产品问题",
         )
         check(
             "记录了每页产出",
