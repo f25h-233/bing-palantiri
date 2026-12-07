@@ -15,6 +15,7 @@ e2e_live.py 直接调用 main.engine，绕过了 MCP 协议。
 用法：python -I tests/mcp_smoke.py
 """
 
+import argparse
 import json
 import os
 import subprocess
@@ -37,7 +38,15 @@ def check(label: str, cond: bool, detail: str = "") -> None:
         print(f"  [FAIL] {label}  {detail}")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument(
+        "--full",
+        action="store_true",
+        help="额外真实调用 bing_search（会启动浏览器，约 30-60 秒）",
+    )
+    args = ap.parse_args(argv)
+
     env = dict(os.environ)
     # 独立 profile，且不真的启动浏览器（只列工具，不搜索）
     env["BING_MCP_PROFILE"] = str(ROOT / ".test-profile-mcp")
@@ -128,6 +137,54 @@ def main() -> int:
         check("schema 含 pages", "pages" in props, str(list(props)))
         check("query 为必填", "query" in (schema.get("required") or []))
 
+        if args.full:
+            # tools/list 只能证明服务器能报出工具名，证明不了它真的按 schema
+            # 返回带 quality 的结果。这一段才是生产路径。
+            print("\n[full] 真实调用 bing_search（会启动浏览器，约 30-60 秒）…")
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "bing_search",
+                        "arguments": {"query": "常州大学 保研 政策 2026", "pages": 1},
+                    },
+                }
+            )
+            r = read_reply(3, timeout_s=180)
+            check("tools/call 有响应", r is not None, "浏览器可能未启动，或搜索超时")
+            if r:
+                check("无 protocol error", "error" not in r, str(r.get("error"))[:200])
+                content = ((r.get("result") or {}).get("content") or [])
+                check("返回了内容块", bool(content), str(r)[:200])
+
+                payload = None
+                if content:
+                    raw = content[0].get("text") or ""
+                    try:
+                        payload = json.loads(raw)
+                    except json.JSONDecodeError:
+                        print(f"         原始返回 = {raw[:300]}")
+                check("payload 是合法 JSON", isinstance(payload, dict))
+
+                if isinstance(payload, dict):
+                    q = payload.get("quality") or {}
+                    dv = q.get("degraded")
+                    check("含 quality 字段", bool(q), str(list(payload)))
+                    check(
+                        "degraded 是 bool 或 null",
+                        isinstance(dv, bool) or dv is None,
+                        repr(dv),
+                    )
+                    check(
+                        "结果非空",
+                        len(payload.get("results") or []) > 0,
+                        f"total={payload.get('total')}",
+                    )
+                    check("含 guidance 键", "guidance" in payload, str(list(payload)))
+                    print(f"         quality = {json.dumps(q, ensure_ascii=False)[:240]}")
+
     finally:
         proc.terminate()
         try:
@@ -142,4 +199,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
