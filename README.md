@@ -1,90 +1,77 @@
 # bing-Palantíri
 
-> 真知晶球。它不负责看得更远，负责告诉你看到的是真相还是幻象。
-
-必应中文搜索 MCP 服务器。在正常返回搜索结果之外，额外给出一句判断：**这批结果可不可信**。
+> **【超级地球真理部 · 工具链公共服务广播】**
+>
+> **互联网搜索。我们的信息家园。**  
+> **`HTTP 200`。结构化摘要。源源不断的网页信源。**  
+> **这就是 Agent 的生活方式。**
+>
+> *（画面温馨：Agent 微笑着发起查询，必应秒回 `200 OK` 与整整齐齐的 10 条结果）*
+>
+> **但免费搜索从来都有代价……**
+>
+> *（警报骤响！必应暗中触发风控，塞进 10 条明星八卦、养生偏方与陈年死链；毫无防备的 Agent 正准备满脸自信地把这堆垃圾写进你的最终报告——）*  
+> **「不……神圣的上下文在上，不——！！」**  
+> **`[ ⚠ SILENT DEGRADATION / 静默降级入侵 ]`**
+>
+> *（画面定格，宣传官迈步切入镜头前）*
+>
+> **「哈哈，觉得眼熟吗？」**  
+> **「这样的惨剧，此刻正在全网无数个 Agent 会话里上演！下一个被垃圾结果污染上下文的，可能就是你。」**  
+> **「除非——你做出工具链里最关键的一次决定。」**
+>
+> *（打响指，披风展开）*
+>
+> **「向自己证明，你有看穿伪造 `200 OK` 的力量与勇气。」**  
+> **「接入…… bing-Palantíri！」**  
+> **「成为反静默降级防线的一员！揪出伪装成正常响应的限流幻象！用金丝雀探测分清『查得太偏』与『出口被封』！把受控的真实信源播撒到每一次工具调用！」**  
+> **「成为清醒者。成为守门人。成为——真知晶球的持有者！」**
 
 ---
 
-## 为什么需要它
+必应中文搜索（`cn.bing.com`）MCP 服务器，基于 Python + Playwright 驱动屏幕外真实浏览器。
 
-必应被限流时不会返回 429。它返回 HTTP 200，外加一堆与查询完全无关的内容。
-调用方——尤其是 agent——会以为搜索成功了，然后基于垃圾作答。
+名字取自《魔戒》中的真知晶球（Palantír）：晶球的本事不在于看得更远，在于能分辨眼前是真相还是幻象。必应限流时不会报错 `429`，只会照常返回 `HTTP 200` 外加满屏跑题内容。`bing-Palantíri` 在返回搜索结果与网页正文之外，额外附带 `quality` 质量判定，直接挑明**这批结果能不能用、出了什么问题、下一步该换源还是换词**。
 
-这个问题在现有工具里被反复记录，但一直没人解决：
+背景案例、阈值校准样本与浏览器取数实测详见 [docs/NOTES.md](docs/NOTES.md)。
 
-| 位置 | 状态 |
-|---|---|
-| [bing-cn-mcp-server#4](https://github.com/yan5236/bing-cn-mcp-server/issues/4)「bing升级反爬了，搜索结果文不对题」 | 2026-01 提出，至今 open，零回复 |
-| [SearXNG#4964](https://github.com/searxng/searxng/issues/4964)「bing: results are often unrelevant to the search query」 | 25 条评论，2026-12 仍在复现 |
-| [SearXNG#6358](https://github.com/searxng/searxng/issues/6358) qwant 引擎 | 「静默返回伪造结果，比拒绝访问更糟」 |
-| [openserp](https://github.com/karust/openserp) 源码注释 | `Engines can return ... unrelated results. Browser mode does not eliminate these` |
-| SearXNG 维护者对 #4964 的答复 | 「bing 在你的 IP 上不好使的话，试试我们新加的 AOL 引擎」——现成方案的思路是**绕过**，没有做检测 |
+## MCP 工具
 
-现有实现（open-webSearch、openserp、mcp-searxng 等）会检测验证码页，但没有一个检测
-「返回 200、结构完整、内容全是垃圾」这种形态。本项目补的是这一层。
+| 工具名 | 参数 | 说明 |
+|---|---|---|
+| `bing_search` | `query` (必填, string)<br>`pages` (可选, 1–10, 默认 `2`) | 搜索必应中文并真实点击翻页（每页约 10 条）。返回各条结果的标题、链接、摘要、`uuid`，以及顶层 `quality` 质量报告 |
+| `crawl_webpage` | `uuids` (必填, string[])<br>`urlMap` (必填, `{uuid: url}`) | 按搜索结果返回的 `uuid` 批量抓取网页正文；自动跳过强反爬黑名单站点（知乎、小红书、微博、公众号、抖音、B站、CSDN） |
 
-## 做了什么
+## 质量判定（`quality` 字段）
 
-**三个信号：**
+每次搜索同时采集三条信号：
+1. **相关性覆盖度 (`coverage`)**：查询词在整批结果中的命中比例。
+2. **零覆盖占比 (`noise_ratio`)**：与查询词毫无交集的条目占比，防止「1 条相关 + 9 条垃圾」蒙混过关。
+3. **翻页有效性 (`yields`)**：请求多页时，「下一页」是否被静默吞掉（新增 URL 为 0）。
 
-| 信号 | 回答什么问题 |
-|---|---|
-| 相关性覆盖度 | 整批结果是否在回答这个查询 |
-| 零覆盖占比 | 这批里有多少条与查询毫无交集（防「1 条相关 + 9 条垃圾」被整体放行） |
-| 翻页有效性 | 请求了 N 页只折出 M 页，说明「下一页」被静默吞掉 |
+当相关性可疑时，自动触发一次**金丝雀对照查询**（搜索已知必出 `python.org` 的 `python programming language`，结论缓存 10 分钟并加并发锁，避免把限流打得更重）：对照查询也挂了说明引擎/IP 被限流；对照查询正常说明只是当前查询词太冷门。
 
-**一次对照查询（金丝雀）：**
+顶层 `degraded` 只回答一个问题：**这批结果能不能用**。
 
-当相关性可疑时，额外搜一条已知必然有结果的查询（`python programming language` → 必须拿到 `python.org`）：
-
-- 对照查询也失败 → **引擎/出口 IP 被限流**
-- 对照查询正常 → **是这个查询本身太冷门**，引擎没坏
-
-这是唯一能区分「我查得偏」和「我被封了」的手段。结论缓存 10 分钟，避免把限流打得更重。
-
-## `quality` 字段
-
-`degraded` 只有一个含义：**这批结果能不能用**。
-
-| `degraded` | `reason` | 含义 | 该怎么补救 |
+| `degraded` | `reason` | 含义 | 建议动作 |
 |---|---|---|---|
-| `true` | `engine_degraded` | 引擎/出口被限流 | 换搜索源，或稍后重试 |
-| `true` | `query_niche` | 查询太冷门，引擎正常 | 换更通用的关键词 |
-| `true` | `low_relevance_unverified` | 相关性低，且对照查询没跑成 | 换关键词并自行核对 |
-| `null` | `pagination_stalled_unverified` | 条数太少且翻页异常 | 自行核对 |
-| `false` | `null` | 结果可用 | 直接用 |
+| `false` | `null` | 结果正常可用 | 直接使用 |
+| `true` | `engine_degraded` | 引擎或当前出口 IP 被限流降级 | 切换其他搜索源，或稍后重试 |
+| `true` | `query_niche` | 引擎正常，但查询词过于冷门导致结果跑题 | 更换更通用的关键词重新搜索 |
+| `true` | `low_relevance_unverified` | 结果相关性过低，且对照查询未能完成 | 更换关键词并人工核对 |
+| `null` | `pagination_stalled_unverified` | 结果条数过少且翻页异常，样本不足以定性 | 自行核对返回内容 |
 
-注意 `query_niche` 也是 `degraded: true`：引擎没坏，但拿回的结果同样不能用。
-把「引擎状态」和「结果可用性」混成一个字段，就会回到本项目要解决的那个问题。
+> `query_niche` 同样标记 `degraded: true`：引擎虽然没坏，拿回来的跑题结果依然不能喂给模型作答。原始观测值（`coverage`、`noise_ratio`、`yields`、`canary`）始终完整保留在 `signals` 字段中供调用方复核。
 
-原始信号完整保留在 `signals` 里（`coverage`、`noise_ratio`、`yields`、`canary`），
-不替你下结论。
+## 安装与接入
 
-### 实测校准
-
-| 样本 | 聚合覆盖度 | 零覆盖占比 | 判定 |
-|---|---|---|---|
-| 真实健康查询，1 页 10 条 | 1.000 | 0.30 | `ok` |
-| 真实健康查询，2 页 20 条 | 1.000 | 0.20 | `ok` |
-| 归档健康基线，10 条 | 1.000 | 0.10 | `ok` |
-| 构造降级样本，4 条无关热搜 | 0.000 | 1.00 | `low` |
-| 真实冷门查询（`xqzvbnmplkjhgf`，10 条无关内容） | 0.000 | 1.00 | `low` / `query_niche` |
-
-健康样本的零覆盖占比在 **0.10–0.30** 之间浮动（同义词缺失是常态：一次 10 条里
-有 1 条讲「推免」而不含「保研」），降级样本稳定在 **1.00**。阈值
-`NOISE_HIGH = 0.6` 落在这个空档里，`COVERAGE_LOW = 0.34` 同理。
-
-## 安装
+安装 Python 依赖（默认直接复用系统自带的 Edge，`channel="msedge"`，无需执行 `playwright install`）：
 
 ```bash
 pip install -r requirements.txt
 ```
 
-不需要 `playwright install`：浏览器走 `channel="msedge"`，直接用系统已装的 Edge。
-改用 Chrome 时设置 `BING_MCP_CHANNEL=chrome`。
-
-注册到 Claude Code（把路径换成你自己的）：
+注册到 Claude Code（将路径替换为实际位置）：
 
 ```bash
 claude mcp add-json bing-search '{
@@ -95,34 +82,14 @@ claude mcp add-json bing-search '{
 }' -s user
 ```
 
-> Windows 的 Git Bash 下不要用 `claude mcp add ... cmd /c ...`：MSYS 会把 `/c` 改写成 `C:/`，
-> 导致启动失败。用 `add-json` 可以避开 shell 改写。
+> Windows Git Bash 下请勿使用 `claude mcp add ... cmd /c ...`：MSYS 会把 `/c` 自动改写成 `C:/` 导致启动失败，用 `add-json` 可直接避开路径改写。
 
 ## 环境变量
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `BING_MCP_PROFILE` | `~/.cache/bing-palantiri/profile` | 浏览器 profile 目录 |
-| `BING_MCP_CHANNEL` | `msedge` | 浏览器通道，可选 `chrome` / `chromium` |
-
-## 为什么必须用真实浏览器
-
-实测（2026-12，Windows 11 + Edge，`cn.bing.com`）：
-
-| 取数方式 | 条数 | 能翻页 |
-|---|---|---|
-| HTTP 直连 HTML | 10 | ✗ |
-| HTTP 直连 RSS | 10 | ✗ |
-| 真实浏览器 headful | 10/页 | ✓ |
-| 真实浏览器 headless | 10 | ✗ |
-
-两个关键点：
-
-1. **翻页必须靠点击。** 翻页链接里的 `rdrig` / `FPIG` 是一次性签名参数，
-   手工构造 `?first=11` 会被静默降级回第 1 页。
-2. **headless 会被识别。** 同一份代码、同一个 profile，只把 `headless` 从 `False` 改成 `True`，
-   点「下一页」后新增条目就变成 0。所以本项目用 headful + 窗口移到屏幕外
-   （`--window-position=-32000,-32000`）：用户看不见，但必应认为是正常浏览器。
+| `BING_MCP_PROFILE` | `~/.cache/bing-palantiri/profile` | 浏览器持久化 profile 目录 |
+| `BING_MCP_CHANNEL` | `msedge` | 浏览器通道，可改为 `chrome` 或 `chromium` |
 
 ## 测试
 
@@ -130,38 +97,23 @@ claude mcp add-json bing-search '{
 # 单元测试（不启动浏览器，毫秒级）
 python -I -m unittest discover -s tests -p "test_*.py" -v
 
-# MCP 协议冒烟（验证握手与 tools/list，不启动浏览器）
+# MCP 协议冒烟测试（验证 stdio 握手与 tools/list，不启动浏览器）
 python -I tests/mcp_smoke.py
 
-# 端到端（会启动浏览器，约 30-60 秒，需要联网）
+# 端到端实测（启动真实浏览器联网查询，约 30–60 秒）
 python -I tests/e2e_live.py
 ```
 
 ## 已知限制
 
-- **必须 headful。** 窗口被移到屏幕外，但无图形界面的环境（纯 SSH、容器）跑不起来。
-- **阈值是在有限样本上校准的**（健康 10 条 / 构造降级 4 条 / 冷门 10 条）。
-  样本扩大前，这只是个有依据的启发式，不是经过统计验证的分类器。
-- **金丝雀依赖必应对 `python programming language` 返回 `python.org`。**
-  该假设失效时会在 `signals.canary` 里显式暴露为 `ok: false`，而不是静默吞掉。
-- **只在 Windows 11 + Edge 上实测过。** 其他平台未验证。
-- 强反爬站点（知乎、小红书、微博、公众号、抖音、B站、CSDN）能搜到，但抓不到正文。
+- **依赖桌面图形环境**：`cn.bing.com` 在 headless 模式下会静默卡死翻页，本服务通过 `headless=False` 加 `--window-position=-32000,-32000` 在屏幕外运行浏览器；无 GUI 的纯 SSH 会话或无头容器无法直接运行（详见 [docs/NOTES.md](docs/NOTES.md)）。
+- **启发式阈值基于有限样本**：`COVERAGE_LOW = 0.34` 与 `NOISE_HIGH = 0.6` 在小规模真实样本与构造样本上校准，属于留有余量的经验阈值。
+- **金丝雀假设**：对照查询依赖必应对 `python programming language` 返回 `python.org`；若该假设失效，`signals.canary` 会显式标记 `ok: false`，绝不静默放行。
+- **平台覆盖**：仅在 Windows 11 + Edge 上完成实测。
+- **反爬站点限制**：知乎、小红书、微博、公众号、抖音、B站、CSDN 等站点可在 `bing_search` 中拿到标题与摘要，`crawl_webpage` 会自动跳过正文抓取。
 
-## 许可证
+## 许可证与致谢
 
-[GPL-3.0](LICENSE)。
+本项目采用 [GPL-3.0](LICENSE) 许可证（未采用允许闭源分发的 MIT）。若出现将本工具包装为闭源 SaaS 的情况，版权人保留将**后续版本**升级为 AGPL-3.0 的权利；已按 GPL-3.0 发布的版本永久保持 GPL-3.0 授权条件不变。
 
-选择 GPL-3.0 而不是 MIT：MIT 允许把本工具拿走闭源分发，
-而本项目不希望被那样使用。
-
-**关于后续升级：** 若出现「包成 SaaS 白嫖」的情况，版权人保留将**后续版本**
-升级为 AGPL-3.0 的权利。已经按 GPL-3.0 发布的版本不受影响，
-它们永远保持 GPL-3.0 的授权条件。
-
-## 致谢
-
-灵感来自 [bing-cn-mcp-server](https://github.com/yan5236/bing-cn-mcp-server)（MIT）
-及其 issue #4——「翻页需要真实浏览器」和「结果会文不对题」都是在那里先被记录的。
-
-本项目为独立实现，无代码复用：上游是 TypeScript + axios + cheerio 走 HTTP 直连，
-本项目是 Python + Playwright 走真实浏览器，两者解析层也没有共用代码。
+问题线索受 [bing-cn-mcp-server](https://github.com/yan5236/bing-cn-mcp-server) 及其 [issue #4](https://github.com/yan5236/bing-cn-mcp-server/issues/4) 启发（「翻页需真实浏览器」与「限流时结果文不对题」均在彼处最早被记录）。本项目为基于 Python + Playwright 的独立实现，与上游 TypeScript + axios/cheerio 代码无复用。
