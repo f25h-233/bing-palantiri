@@ -11,7 +11,7 @@
 必应被限流时不会返回 429。它返回 HTTP 200，外加一堆与查询完全无关的内容。
 调用方——尤其是 agent——会以为搜索成功了，然后基于垃圾作答。
 
-这个问题在生态里被反复记录，但没有人解决：
+这个问题在现有工具里被反复记录，但一直没人解决：
 
 | 位置 | 状态 |
 |---|---|
@@ -19,7 +19,7 @@
 | [SearXNG#4964](https://github.com/searxng/searxng/issues/4964)「bing: results are often unrelevant to the search query」 | 25 条评论，2026-12 仍在复现 |
 | [SearXNG#6358](https://github.com/searxng/searxng/issues/6358) qwant 引擎 | 「静默返回伪造结果，比拒绝访问更糟」 |
 | [openserp](https://github.com/karust/openserp) 源码注释 | `Engines can return ... unrelated results. Browser mode does not eliminate these` |
-| SearXNG 维护者对 #4964 的答复 | 「bing 在你的 IP 上不好使的话，试试我们新加的 AOL 引擎」——生态的答案是**绕过**，不是检测 |
+| SearXNG 维护者对 #4964 的答复 | 「bing 在你的 IP 上不好使的话，试试我们新加的 AOL 引擎」——现成方案的思路是**绕过**，没有做检测 |
 
 现有实现（open-webSearch、openserp、mcp-searxng 等）会检测验证码页，但没有一个检测
 「返回 200、结构完整、内容全是垃圾」这种形态。本项目补的是这一层。
@@ -56,7 +56,7 @@
 | `false` | `null` | 结果可用 | 直接用 |
 
 注意 `query_niche` 也是 `degraded: true`：引擎没坏，但拿回的结果同样不能用。
-把「引擎状态」和「结果可用性」混成一个字段，会重蹈被本项目要解决的问题。
+把「引擎状态」和「结果可用性」混成一个字段，就会回到本项目要解决的那个问题。
 
 原始信号完整保留在 `signals` 里（`coverage`、`noise_ratio`、`yields`、`canary`），
 不替你下结论。
